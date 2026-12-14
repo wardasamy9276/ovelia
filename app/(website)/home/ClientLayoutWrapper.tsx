@@ -35,14 +35,33 @@
 
 
 
-import React, { useState } from "react";
+/**
+ * ClientLayoutWrapper
+ * الغلاف الخارجي بيحتوي على Suspense لحل مشكلة usePathname أثناء Build.
+ * المكوّن الداخلي مسؤول عن تشغيل الموقع وشاشة البداية والداشبورد.
+ */
+
+import React, { Suspense, useState } from "react";
 import { usePathname } from "next/navigation";
+
 import SplashScreen from "./SplashScreen";
 import AnimatedSite from "@/app/components/AnimatedSite";
 import Navbar from "@/app/sction/navbar/navbar";
 import Footer from "@/app/sction/footer/footer";
 
 export default function ClientLayoutWrapper({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  return (
+    <Suspense fallback={null}>
+      <ClientLayoutContent>{children}</ClientLayoutContent>
+    </Suspense>
+  );
+}
+
+function ClientLayoutContent({
   children,
 }: {
   children: React.ReactNode;
@@ -61,27 +80,24 @@ export default function ClientLayoutWrapper({
 
   return (
     <>
-      {/* ============ شاشة البداية ============ */}
-      {/* لما تخلص بتنادي onFinish فنقفلها ونظهر الموقع */}
+      {/* شاشة البداية */}
       {shouldShowSplash && (
         <SplashScreen onFinish={() => setShowSplash(false)} />
       )}
 
-      {/* ============ الموقع ============ */}
-      {/* بيظهر بعد ما شاشة البداية تخلص (أو فوراً في الداشبورد) */}
+      {/* الموقع */}
       {!shouldShowSplash && (
         <AnimatedSite>
-          {/* الشريط العلوي: مش بيظهر في الداشبورد */}
+          {/* الشريط العلوي */}
           {!isDashboard && <Navbar />}
 
-          {/* محتوى الصفحة الحالية */}
+          {/* محتوى الصفحة */}
           <main>{children}</main>
 
-          {/* الفوتر: مش بيظهر في الداشبورد */}
+          {/* الفوتر */}
           {!isDashboard && <Footer />}
         </AnimatedSite>
       )}
     </>
   );
 }
-
