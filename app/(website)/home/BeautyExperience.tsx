@@ -1,3 +1,4 @@
+
 "use client";
 
 import Link from "next/link";
@@ -55,7 +56,7 @@ const beautyPortalData = {
     assistantDesc:
       "ارتقِ برحلة عملائك مع مساعد ذكي مدعوم بالذكاء الاصطناعي، قادر على الفهم والاستجابة والتفاعل مع احتياجاتهم في كل خطوة، ليمنحهم تجربة تسوق شخصية وسلسة.",
     chat: "ابدأ المحادثة",
-    support: "الدعم الذكي",
+    // support: "الدعم الذكي",
   },
 
   en: {
@@ -94,10 +95,16 @@ const beautyPortalData = {
     support: "Smart Support",
   },
 };
-// /virtual-try-on/accessories
-// nails اللظافؤ 
-// /virtual-try-on/lenses
-// /virtual-try-on/matching"
+
+// غيّري أسماء الفيديوهات هنا حسب الملفات التي ستضيفينها
+const portalVideos = {
+  virtual: "/assets/Video/ai-face-match-looks-tech_1_1 - Copy.mp4",
+  assistant: "/assets/Video/eyeshadow_tech1122.mp4",
+  discovery: "/assets/Video/mirror-makeup-tech_2.mp4",
+  presentation: "/assets/video1/blusher-tech_1.mp4",
+  augmented: "/assets/video1/face-blusher.mp4",
+};
+
 const centerItems = [
   { key: "makeup" as const, icon: WandSparkles, href: "/makeup1" },
   { key: "hair" as const, icon: Sparkles, href: "/makeup2" },
@@ -114,6 +121,7 @@ interface PortalCardProps {
   children?: React.ReactNode;
   className?: string;
   borderColor?: string;
+  video?: string;
 }
 
 function PortalCard({
@@ -123,6 +131,7 @@ function PortalCard({
   children,
   className = "",
   borderColor = "border-emerald-500/60",
+  video,
 }: PortalCardProps) {
   return (
     <section
@@ -148,6 +157,22 @@ function PortalCard({
             {icon}
           </div>
         </div>
+
+        {video && (
+          <div className="relative mb-5 w-full overflow-hidden rounded-xl border border-emerald-500/20 bg-[#071810] shadow-lg">
+            <video
+              key={video}
+              src={video}
+              autoPlay
+              muted
+              loop
+              playsInline
+              preload="metadata"
+              className="h-44 w-full object-cover transition-transform duration-700 group-hover:scale-[1.02] md:h-52"
+            />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#071810]/30 via-transparent to-transparent" />
+          </div>
+        )}
 
         {children}
       </div>
@@ -185,13 +210,16 @@ export default function BeautyExperiencePortal() {
       </div>
 
       <div className="mx-auto grid max-w-[1650px] grid-cols-1 gap-5 lg:grid-cols-2 data-reveal">
+
         {/* RIGHT COLUMN */}
         <div className="flex flex-col gap-5">
+
           {/* Virtual Experience */}
           <PortalCard
             title={t.virtual}
             description={t.virtualDesc}
             icon={<ScanFace size={65} strokeWidth={1.2} />}
+            video={portalVideos.virtual}
             borderColor="border-emerald-500/70 dark:border-emerald-400/70"
             className="min-h-[550px] justify-between lg:min-h-[675px]"
           >
@@ -229,6 +257,7 @@ export default function BeautyExperiencePortal() {
             title={t.assistant}
             description={t.assistantDesc}
             icon={<Bot size={65} strokeWidth={1.2} />}
+            video={portalVideos.assistant}
             borderColor="border-emerald-500/70 dark:border-emerald-400/70"
             className="min-h-[270px]"
           >
@@ -241,24 +270,26 @@ export default function BeautyExperiencePortal() {
                 {t.chat}
               </Link>
 
-              <Link
+              {/* <Link
                 href="/assistant/support"
                 className="inline-flex items-center gap-2 rounded-xl border border-teal-500/60 bg-white/70 px-5 py-3 text-sm font-semibold text-teal-800 transition-all hover:-translate-y-1 hover:bg-teal-50 dark:border-teal-400/50 dark:bg-[#071810]/80 dark:text-teal-200 dark:hover:bg-teal-400/10"
               >
                 <Headphones size={18} />
                 {t.support}
-              </Link>
+              </Link> */}
             </div>
           </PortalCard>
         </div>
 
         {/* LEFT COLUMN */}
         <div className="flex flex-col gap-5">
+
           {/* AI Discovery */}
           <PortalCard
             title={t.discovery}
             description={t.discoveryDesc}
             icon={<Orbit size={75} strokeWidth={1.2} />}
+            video={portalVideos.discovery}
             borderColor="border-teal-500/70 dark:border-teal-400/70"
             className="min-h-[435px] text-center"
           >
@@ -284,6 +315,7 @@ export default function BeautyExperiencePortal() {
             title={t.presentation}
             description={t.presentationDesc}
             icon={<Gem size={70} strokeWidth={1.2} />}
+            video={portalVideos.presentation}
             borderColor="border-emerald-500/70 dark:border-emerald-400/70"
             className="min-h-[215px]"
           >
@@ -306,6 +338,7 @@ export default function BeautyExperiencePortal() {
             title={t.augmented}
             description={t.augmentedDesc}
             icon={<Camera size={70} strokeWidth={1.2} />}
+            video={portalVideos.augmented}
             borderColor="border-teal-500/70 dark:border-teal-400/70"
             className="min-h-[250px]"
           >

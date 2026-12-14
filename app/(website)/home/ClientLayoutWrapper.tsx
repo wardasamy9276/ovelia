@@ -1,5 +1,40 @@
 "use client";
 
+/**
+ * ClientLayoutWrapper — غلاف الصفحات (كلاينت ليأوت راپر)
+ * -------------------------------------------------
+ * الكومبوننت اللي بيلف كل صفحات الموقع (بيتستخدم في app/layout.tsx).
+ * هو اللي بيقرر إيه اللي يظهر حوالين محتوى الصفحة.
+ *
+ * بيعمل إيه:
+ *   1) شاشة البداية (SplashScreen):
+ *      بتظهر أول ما الموقع يتفتح، ولما تخلص بتختفي ويظهر الموقع.
+ *      ما بتظهرش في صفحات الداشبورد.
+ *
+ *   2) الموقع نفسه (جوه AnimatedSite):
+ *      بعد ما شاشة البداية تخلص بيظهر:
+ *        - الشريط العلوي (Navbar)
+ *        - محتوى الصفحة (children)
+ *        - الفوتر (Footer)
+ *
+ *   3) صفحات الداشبورد (/dashboard):
+ *      بيشيل منها الشريط العلوي والفوتر وشاشة البداية، وبيعرض محتوى
+ *      الصفحة بس، لأن الداشبورد ليه تصميمه الخاص (سايد بار وهيدر).
+ *
+ * الحالات (State):
+ *   showSplash : هل شاشة البداية لسه شغالة؟ (true في الأول)
+ *
+ * المتغيرات:
+ *   pathname         : المسار الحالي في المتصفح
+ *   isDashboard      : هل أنت جوه صفحات الداشبورد؟
+ *   shouldShowSplash : نعرض شاشة البداية؟ (شغالة + مش داشبورد)
+ *
+ * الـ Props:
+ *   children : محتوى الصفحة الحالية (بييجي من Next.js)
+ */
+
+
+
 import React, { useState } from "react";
 import { usePathname } from "next/navigation";
 import SplashScreen from "./SplashScreen";
@@ -12,26 +47,41 @@ export default function ClientLayoutWrapper({
 }: {
   children: React.ReactNode;
 }) {
+  // المسار الحالي في المتصفح
   const pathname = usePathname();
+
+  // هل الصفحة الحالية جزء من الداشبورد؟
   const isDashboard = pathname?.startsWith("/dashboard");
 
+  // هل شاشة البداية لسه شغالة؟
   const [showSplash, setShowSplash] = useState(true);
 
+  // نعرض شاشة البداية بس لو لسه شغالة ومش في الداشبورد
   const shouldShowSplash = showSplash && !isDashboard;
 
   return (
     <>
+      {/* ============ شاشة البداية ============ */}
+      {/* لما تخلص بتنادي onFinish فنقفلها ونظهر الموقع */}
       {shouldShowSplash && (
         <SplashScreen onFinish={() => setShowSplash(false)} />
       )}
 
+      {/* ============ الموقع ============ */}
+      {/* بيظهر بعد ما شاشة البداية تخلص (أو فوراً في الداشبورد) */}
       {!shouldShowSplash && (
         <AnimatedSite>
+          {/* الشريط العلوي: مش بيظهر في الداشبورد */}
           {!isDashboard && <Navbar />}
+
+          {/* محتوى الصفحة الحالية */}
           <main>{children}</main>
+
+          {/* الفوتر: مش بيظهر في الداشبورد */}
           {!isDashboard && <Footer />}
         </AnimatedSite>
       )}
     </>
   );
 }
+

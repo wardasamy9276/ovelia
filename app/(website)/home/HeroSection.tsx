@@ -7,7 +7,6 @@ import { useLanguage } from "@/app/context/LanguageContext";
 export default function Hero() {
   const { language } = useLanguage();
   const isArabic = language === "ar";
-
   return (
     <section
       dir={isArabic ? "rtl" : "ltr"}
@@ -91,15 +90,17 @@ export default function Hero() {
               <span className="transition-transform duration-300 group-hover:translate-x-1">
                 ↗
               </span>
+
+              
             </Link>
 
-            <Link
+            {/* <Link
               href={isArabic ? "/ar/gate/ai-tech" : "/en/gate/ai-tech"}
               className="inline-flex items-center gap-3 rounded-full border border-gray-300 bg-white/70 px-8 py-4 font-bold text-gray-800 shadow-sm backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-emerald-500 hover:text-emerald-600 dark:border-white/15 dark:bg-white/[0.04] dark:text-white dark:hover:border-emerald-400 dark:hover:text-emerald-400"
             >
               {isArabic ? "اكتشفي التكنولوجيا" : "Explore Technology"}
               <span className="text-xl">✧</span>
-            </Link>
+            </Link> */}
 
           </div>
 
