@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, {
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Search,
   ShoppingBag,
@@ -28,13 +34,13 @@ import {
   SKINCARE_CATEGORIES,
   RAW_SKINCARE_ITEMS,
   type SkincareItem,
-} from "./data/skincareData";
+} from "../data/skincareData";
 
 const PAGE_SIZE = 12;
-const CART_STORAGE_KEY = "orvelia_skincare_cart_v1";
+const CART_STORAGE_KEY = "orvelia_skincare_cart_v2"; // الشكل: id + qty فقط
 const FAV_STORAGE_KEY = "orvelia_skincare_fav_v1";
 
-type SkinFilterKey = "all" | "oily" | "dry" | "sensitive" | "combo" | "normal";
+type SkinFilterKey = "all" | "oily" | "dry" | "sensitive" | "combo";
 
 const SKIN_TYPE_FILTERS: {
   id: SkinFilterKey;
@@ -57,11 +63,15 @@ const SKIN_TYPE_FILTERS: {
     en: "Combination",
     keywords: ["مختلطة", "combination", "جميع"],
   },
-  { id: "normal", ar: "عادية", en: "Normal", keywords: ["عادية", "normal", "جميع"] },
 ];
 
 export interface SkincareCartEntry {
   item: SkincareItem;
+  qty: number;
+}
+
+interface CartLine {
+  id: string;
   qty: number;
 }
 
@@ -75,6 +85,78 @@ interface SkincareOrderSummary {
   itemsCount: number;
 }
 
+/* ───────────── حسابات تتم مرة واحدة خارج الكومبوننت ───────────── */
+
+const CATEGORY_MAP = Object.fromEntries(
+  SKINCARE_CATEGORIES.map((c) => [c.id, c])
+) as Record<string, (typeof SKINCARE_CATEGORIES)[number]>;
+
+const ITEM_BY_ID = new Map(RAW_SKINCARE_ITEMS.map((i) => [i.id, i]));
+
+// فهرس البحث: نص كل منتج جاهز ومحوّل لحروف صغيرة
+const SEARCH_INDEX = new Map(
+  RAW_SKINCARE_ITEMS.map((item) => [
+    item.id,
+    [
+      item.nameAr,
+      item.nameEn,
+      item.typeAr,
+      item.typeEn,
+      item.ingredientAr,
+      item.ingredientEn,
+      item.skinTypeAr,
+      item.skinTypeEn,
+      item.descAr,
+      item.descEn,
+      item.tipAr,
+      item.tipEn,
+      ...item.categories.map((id) => {
+        const c = CATEGORY_MAP[id];
+        return c ? `${c.ar} ${c.en}` : "";
+      }),
+    ]
+      .join(" ")
+      .toLowerCase(),
+  ])
+);
+
+// "المميزة": توزيع المنتجات بالتناوب بين الأنواع (غسول، تونر، سيروم...)
+// عشان أول الصفحات ما تبقاش كلها من نوع واحد
+function interleaveByType(items: SkincareItem[]) {
+  const groups = new Map<string, SkincareItem[]>();
+  for (const it of items) {
+    const g = groups.get(it.typeEn);
+    if (g) g.push(it);
+    else groups.set(it.typeEn, [it]);
+  }
+  const lists = [...groups.values()];
+  const max = Math.max(...lists.map((l) => l.length));
+  const out: SkincareItem[] = [];
+  for (let i = 0; i < max; i++) {
+    for (const l of lists) if (i < l.length) out.push(l[i]);
+  }
+  return out;
+}
+const FEATURED_ITEMS = interleaveByType(RAW_SKINCARE_ITEMS);
+
+const COLLATOR_AR = new Intl.Collator("ar");
+const COLLATOR_EN = new Intl.Collator("en");
+
+// قائمة أرقام الصفحات مع نقاط: 1 … 5 6 7 … آخر صفحة
+function getPageList(current: number, total: number): (number | "…")[] {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  const pages = new Set([1, total, current - 1, current, current + 1]);
+  const sorted = [...pages]
+    .filter((p) => p >= 1 && p <= total)
+    .sort((a, b) => a - b);
+  const out: (number | "…")[] = [];
+  sorted.forEach((p, i) => {
+    if (i > 0 && p - sorted[i - 1] > 1) out.push("…");
+    out.push(p);
+  });
+  return out;
+}
+
 export default function SkincareCatalog() {
   const { language } = useLanguage();
   const isArabic = language === "ar";
@@ -86,25 +168,9 @@ export default function SkincareCatalog() {
   const [sortBy, setSortBy] = useState<string>("featured");
   const [currentPage, setCurrentPage] = useState<number>(1);
 
-  const [favorites, setFavorites] = useState<string[]>(() => {
-    if (typeof window === "undefined") return [];
-    try {
-      const saved = window.localStorage.getItem(FAV_STORAGE_KEY);
-      return saved ? (JSON.parse(saved) as string[]) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const [cart, setCart] = useState<SkincareCartEntry[]>(() => {
-    if (typeof window === "undefined") return [];
-    try {
-      const saved = window.localStorage.getItem(CART_STORAGE_KEY);
-      return saved ? (JSON.parse(saved) as SkincareCartEntry[]) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [favorites, setFavorites] = useState<string[]>([]);
+  const [cartLines, setCartLines] = useState<CartLine[]>([]);
+  const [hydrated, setHydrated] = useState<boolean>(false);
 
   const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
   const [checkoutStep, setCheckoutStep] = useState<"bag" | "form" | "success">(
@@ -119,21 +185,48 @@ export default function SkincareCatalog() {
   const [formError, setFormError] = useState<string>("");
   const [lastOrder, setLastOrder] = useState<SkincareOrderSummary | null>(null);
 
+  const deferredQuery = useDeferredValue(searchQuery);
+
+  // تحميل السلة والمفضلة بعد الـ mount لتفادي hydration mismatch
   useEffect(() => {
     try {
-      window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+      const f = window.localStorage.getItem(FAV_STORAGE_KEY);
+      if (f) setFavorites(JSON.parse(f));
+      const c = window.localStorage.getItem(CART_STORAGE_KEY);
+      if (c) setCartLines(JSON.parse(c));
+    } catch {
+      // ignore corrupted storage
+    }
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cartLines));
     } catch {
       // ignore storage quota errors
     }
-  }, [cart]);
+  }, [cartLines, hydrated]);
 
   useEffect(() => {
+    if (!hydrated) return;
     try {
       window.localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify(favorites));
     } catch {
       // ignore storage quota errors
     }
-  }, [favorites]);
+  }, [favorites, hydrated]);
+
+  // السلة بالشكل الكامل (منتج + كمية) مشتقة من الـ id
+  const cart: SkincareCartEntry[] = useMemo(
+    () =>
+      cartLines.flatMap((l) => {
+        const item = ITEM_BY_ID.get(l.id);
+        return item ? [{ item, qty: l.qty }] : [];
+      }),
+    [cartLines]
+  );
 
   const t = {
     brand: isArabic ? "البشرة والعناية • أورفيليا" : "SKINCARE • ORVELIA",
@@ -150,10 +243,6 @@ export default function SkincareCatalog() {
     sortName: isArabic ? "الاسم أبجدياً" : "Name A–Z",
     allCategories: isArabic ? "أقسام العناية بالبشرة" : "Skincare Categories",
     skinBarLabel: isArabic ? "نوع البشرة:" : "Skin Type:",
-    resultsCount: (count: number, total: number) =>
-      isArabic
-        ? `عرض ${count} من أصل ${total} منتج عناية`
-        : `Showing ${count} of ${total} skincare items`,
     ingredient: isArabic ? "المكونات الفعالة" : "Key Actives",
     skinType: isArabic ? "مناسب لبشرة" : "Suitable For",
     proTip: isArabic ? "طريقة الاستخدام" : "How to Use",
@@ -189,8 +278,6 @@ export default function SkincareCatalog() {
     orderNumberLabel: isArabic ? "رقم الطلب:" : "Order #:",
     continueShopping: isArabic ? "متابعة الاستعراض" : "Continue Browsing",
     currency: isArabic ? "ر.س" : "SAR",
-    pageOf: (page: number, pages: number) =>
-      isArabic ? `صفحة ${page} من ${pages}` : `Page ${page} of ${pages}`,
     prev: isArabic ? "السابق" : "Prev",
     next: isArabic ? "التالي" : "Next",
     noResultsTitle: isArabic
@@ -200,31 +287,7 @@ export default function SkincareCatalog() {
       ? "جرّبي تغيير كلمة البحث أو اختيار نوع بشرة أو قسم آخر."
       : "Try clearing your search, changing skin type, or selecting another category.",
     resetFilters: isArabic ? "إعادة ضبط الفلاتر" : "Reset Filters",
-    categoriesCount: (n: number) => (isArabic ? `${n} قسم` : `${n} categories`),
   };
-
-  const categoryMap = useMemo(() => {
-    const map: Record<string, (typeof SKINCARE_CATEGORIES)[number]> = {};
-    for (const cat of SKINCARE_CATEGORIES) {
-      map[cat.id] = cat;
-    }
-    return map;
-  }, []);
-
-  const categoryCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const cat of SKINCARE_CATEGORIES) {
-      counts[cat.id] = 0;
-    }
-    for (const item of RAW_SKINCARE_ITEMS) {
-      for (const cId of item.categories) {
-        if (counts[cId] !== undefined) {
-          counts[cId] += 1;
-        }
-      }
-    }
-    return counts;
-  }, []);
 
   const groupedCategories = useMemo(() => {
     const groups: {
@@ -251,63 +314,41 @@ export default function SkincareCatalog() {
   }, [isArabic]);
 
   const filteredItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     const skinFilter = SKIN_TYPE_FILTERS.find((s) => s.id === selectedSkin);
 
-    const list = RAW_SKINCARE_ITEMS.filter((item) => {
-      const matchesCat =
-        selectedCategory === "all-skincare" ||
-        item.categories.includes(selectedCategory);
-      if (!matchesCat) return false;
+    let source: SkincareItem[] = FEATURED_ITEMS;
+    if (sortBy === "price-asc") {
+      source = [...RAW_SKINCARE_ITEMS].sort((a, b) => a.price - b.price);
+    } else if (sortBy === "price-desc") {
+      source = [...RAW_SKINCARE_ITEMS].sort((a, b) => b.price - a.price);
+    } else if (sortBy === "name") {
+      const col = isArabic ? COLLATOR_AR : COLLATOR_EN;
+      source = [...RAW_SKINCARE_ITEMS].sort((a, b) =>
+        isArabic
+          ? col.compare(a.nameAr, b.nameAr)
+          : col.compare(a.nameEn, b.nameEn)
+      );
+    }
 
-      if (skinFilter && skinFilter.id !== "all") {
-        const skinHaystack =
-          `${item.skinTypeAr} ${item.skinTypeEn}`.toLowerCase();
-        const matchesSkin = skinFilter.keywords.some((kw) =>
-          skinHaystack.includes(kw.toLowerCase())
-        );
-        if (!matchesSkin) return false;
+    return source.filter((item) => {
+      if (
+        selectedCategory !== "all-skincare" &&
+        !item.categories.includes(selectedCategory)
+      ) {
+        return false;
       }
 
-      if (!q) return true;
-      const haystack = [
-        item.nameAr,
-        item.nameEn,
-        item.typeAr,
-        item.typeEn,
-        item.ingredientAr,
-        item.ingredientEn,
-        item.skinTypeAr,
-        item.skinTypeEn,
-        item.descAr,
-        item.descEn,
-        item.tipAr,
-        item.tipEn,
-        ...item.categories.map((id) => {
-          const c = categoryMap[id];
-          return c ? `${c.ar} ${c.en}` : "";
-        }),
-      ]
-        .join(" ")
-        .toLowerCase();
+      if (skinFilter && skinFilter.id !== "all") {
+        const hay = `${item.skinTypeAr} ${item.skinTypeEn}`.toLowerCase();
+        if (!skinFilter.keywords.some((kw) => hay.includes(kw.toLowerCase()))) {
+          return false;
+        }
+      }
 
-      return haystack.includes(q);
+      return !q || SEARCH_INDEX.get(item.id)!.includes(q);
     });
-
-    const sorted = [...list];
-    if (sortBy === "price-asc") {
-      sorted.sort((a, b) => a.price - b.price);
-    } else if (sortBy === "price-desc") {
-      sorted.sort((a, b) => b.price - a.price);
-    } else if (sortBy === "name") {
-      sorted.sort((a, b) => {
-        const nA = isArabic ? a.nameAr : a.nameEn;
-        const nB = isArabic ? b.nameAr : b.nameEn;
-        return nA.localeCompare(nB, isArabic ? "ar" : "en");
-      });
-    }
-    return sorted;
-  }, [selectedCategory, selectedSkin, searchQuery, sortBy, isArabic, categoryMap]);
+  }, [selectedCategory, selectedSkin, deferredQuery, sortBy, isArabic]);
 
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -316,6 +357,16 @@ export default function SkincareCatalog() {
     const start = (safePage - 1) * PAGE_SIZE;
     return filteredItems.slice(start, start + PAGE_SIZE);
   }, [filteredItems, safePage]);
+
+  // الرجوع لأعلى الصفحة عند تغيير رقم الصفحة (بدون أول تحميل)
+  const isFirstRender = useRef(true);
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      return;
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [safePage]);
 
   const handleSelectCategory = (catId: string) => {
     setSelectedCategory(catId);
@@ -354,32 +405,26 @@ export default function SkincareCatalog() {
   const addToCart = (item: SkincareItem, openDrawer = false) => {
     setCheckoutStep("bag");
     setFormError("");
-    setCart((prev) => {
-      const existing = prev.find((entry) => entry.item.id === item.id);
-      if (existing) {
-        return prev.map((entry) =>
-          entry.item.id === item.id ? { ...entry, qty: entry.qty + 1 } : entry
-        );
-      }
-      return [...prev, { item, qty: 1 }];
-    });
+    setCartLines((prev) =>
+      prev.some((l) => l.id === item.id)
+        ? prev.map((l) => (l.id === item.id ? { ...l, qty: l.qty + 1 } : l))
+        : [...prev, { id: item.id, qty: 1 }]
+    );
     if (openDrawer) {
       setIsCartOpen(true);
     }
   };
 
   const updateQty = (id: string, delta: number) => {
-    setCart((prev) =>
+    setCartLines((prev) =>
       prev
-        .map((entry) =>
-          entry.item.id === id ? { ...entry, qty: entry.qty + delta } : entry
-        )
-        .filter((entry) => entry.qty > 0)
+        .map((l) => (l.id === id ? { ...l, qty: l.qty + delta } : l))
+        .filter((l) => l.qty > 0)
     );
   };
 
   const removeFromCart = (id: string) => {
-    setCart((prev) => prev.filter((entry) => entry.item.id !== id));
+    setCartLines((prev) => prev.filter((l) => l.id !== id));
   };
 
   const cartCount = useMemo(
@@ -410,13 +455,13 @@ export default function SkincareCatalog() {
     };
 
     setLastOrder(orderSummary);
-    setCart([]);
+    setCartLines([]);
     setFormError("");
     setCheckoutStep("success");
   };
 
   const activeCategoryObj =
-    categoryMap[selectedCategory] || SKINCARE_CATEGORIES[0];
+    CATEGORY_MAP[selectedCategory] || SKINCARE_CATEGORIES[0];
 
   return (
     <section
@@ -431,14 +476,9 @@ export default function SkincareCatalog() {
               <Droplets className="h-5 w-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2.5">
-                <h1 className="text-lg font-black tracking-tight text-[#071A2F] dark:text-white sm:text-xl">
-                  {t.brand}
-                </h1>
-                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:border-emerald-400/25 dark:text-emerald-400">
-                  {t.categoriesCount(SKINCARE_CATEGORIES.length - 1)}
-                </span>
-              </div>
+              <h1 className="text-lg font-black tracking-tight text-[#071A2F] dark:text-white sm:text-xl">
+                {t.brand}
+              </h1>
               <p className="text-xs text-slate-600 dark:text-slate-300">
                 {t.tagline}
               </p>
@@ -550,7 +590,7 @@ export default function SkincareCatalog() {
                           key={cat.id}
                           type="button"
                           onClick={() => handleSelectCategory(cat.id)}
-                          className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs transition ${
+                          className={`flex w-full items-center rounded-xl px-3 py-2 text-xs transition ${
                             active
                               ? "border border-emerald-500/40 bg-emerald-500/15 font-bold text-emerald-800 dark:border-emerald-400/40 dark:bg-emerald-500/20 dark:text-emerald-300"
                               : "border border-transparent text-slate-700 hover:bg-emerald-500/10 hover:text-emerald-900 dark:text-slate-300 dark:hover:bg-emerald-950/60 dark:hover:text-white"
@@ -558,15 +598,6 @@ export default function SkincareCatalog() {
                         >
                           <span className="truncate text-start">
                             {isArabic ? cat.ar : cat.en}
-                          </span>
-                          <span
-                            className={`ms-2 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
-                              active
-                                ? "bg-emerald-600/20 text-emerald-800 dark:bg-emerald-400/20 dark:text-emerald-300"
-                                : "bg-slate-200/80 text-slate-600 dark:bg-[#0B2419] dark:text-slate-400"
-                            }`}
-                          >
-                            {categoryCounts[cat.id] ?? 0}
                           </span>
                         </button>
                       );
@@ -579,16 +610,13 @@ export default function SkincareCatalog() {
         </aside>
 
         <main className="lg:col-span-9">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-900/10 bg-white/90 px-5 py-4 shadow-sm backdrop-blur-md dark:border-emerald-500/20 dark:bg-[#071810]/90">
+          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-emerald-900/10 bg-white/90 px-5 py-4 shadow-sm backdrop-blur-md dark:border-emerald-500/20 dark:bg-[#071810]/90">
             <div className="flex items-center gap-2.5">
               <Sparkles className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
               <h2 className="text-base font-black text-[#071A2F] dark:text-white">
                 {isArabic ? activeCategoryObj.ar : activeCategoryObj.en}
               </h2>
             </div>
-            <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
-              {t.resultsCount(filteredItems.length, RAW_SKINCARE_ITEMS.length)}
-            </p>
           </div>
 
           <div className="mb-6 flex flex-wrap items-center gap-2 rounded-2xl border border-emerald-900/10 bg-white/90 px-4 py-3 shadow-sm backdrop-blur-md dark:border-emerald-500/20 dark:bg-[#071810]/90">
@@ -771,35 +799,53 @@ export default function SkincareCatalog() {
               </div>
 
               {totalPages > 1 && (
-                <div className="mt-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-900/10 bg-white/90 px-5 py-3.5 shadow-sm dark:border-emerald-500/20 dark:bg-[#071810]/90">
-                  <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                    {t.pageOf(safePage, totalPages)}
-                  </span>
-
-                  <div className="flex items-center gap-2">
+                <div className="mt-8 flex flex-wrap items-center justify-center rounded-2xl border border-emerald-900/10 bg-white/90 px-5 py-3.5 shadow-sm dark:border-emerald-500/20 dark:bg-[#071810]/90">
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
                     <button
                       type="button"
                       disabled={safePage <= 1}
-                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                      className="inline-flex items-center gap-1 rounded-xl border border-emerald-900/15 bg-[#F1F4F2] px-3.5 py-1.5 text-xs font-semibold text-[#071A2F] transition hover:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-40 dark:border-emerald-500/20 dark:bg-[#040D09] dark:text-white"
+                      onClick={() => setCurrentPage(safePage - 1)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-emerald-900/15 bg-[#F1F4F2] px-3 py-1.5 text-xs font-semibold text-[#071A2F] transition hover:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-40 dark:border-emerald-500/20 dark:bg-[#040D09] dark:text-white"
                     >
                       {isArabic ? (
                         <ChevronRight className="h-4 w-4" />
                       ) : (
                         <ChevronLeft className="h-4 w-4" />
                       )}
-                      <span>{t.prev}</span>
+                      <span className="hidden sm:inline">{t.prev}</span>
                     </button>
+
+                    {getPageList(safePage, totalPages).map((p, i) =>
+                      p === "…" ? (
+                        <span
+                          key={`dots-${i}`}
+                          className="px-1 text-xs text-slate-400"
+                        >
+                          …
+                        </span>
+                      ) : (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setCurrentPage(p)}
+                          className={`min-w-8 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
+                            p === safePage
+                              ? "bg-gradient-to-r from-emerald-600 to-teal-500 text-white shadow-sm"
+                              : "border border-emerald-900/15 bg-[#F1F4F2] text-[#071A2F] hover:border-emerald-500 dark:border-emerald-500/20 dark:bg-[#040D09] dark:text-white"
+                          }`}
+                        >
+                          {p}
+                        </button>
+                      )
+                    )}
 
                     <button
                       type="button"
                       disabled={safePage >= totalPages}
-                      onClick={() =>
-                        setCurrentPage((p) => Math.min(totalPages, p + 1))
-                      }
-                      className="inline-flex items-center gap-1 rounded-xl border border-emerald-900/15 bg-[#F1F4F2] px-3.5 py-1.5 text-xs font-semibold text-[#071A2F] transition hover:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-40 dark:border-emerald-500/20 dark:bg-[#040D09] dark:text-white"
+                      onClick={() => setCurrentPage(safePage + 1)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-emerald-900/15 bg-[#F1F4F2] px-3 py-1.5 text-xs font-semibold text-[#071A2F] transition hover:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-40 dark:border-emerald-500/20 dark:bg-[#040D09] dark:text-white"
                     >
-                      <span>{t.next}</span>
+                      <span className="hidden sm:inline">{t.next}</span>
                       {isArabic ? (
                         <ChevronLeft className="h-4 w-4" />
                       ) : (

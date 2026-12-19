@@ -22,6 +22,7 @@ export const getNavText = (isArabic: boolean) => ({
 export type NavText = ReturnType<typeof getNavText>;
 import type { Menu } from "../types";
 
+
 export const menus: Menu[] = [
   {
  title: { ar: "منتجات التجميل", en: "Beauty Products" },
@@ -119,7 +120,7 @@ export const menus: Menu[] = [
   },
   {
     title: { ar: "المكياج", en: "Makeup" },
-    href: "/makeup",
+    href: "/glamour-looks",
     items: [
       { ar: "جميع أنواع المكياج", en: "All Makeup" },
       { ar: "المكياج اليومي", en: "Everyday Makeup" },
@@ -241,7 +242,7 @@ export const menus: Menu[] = [
   },
   {
     title: { ar: "الذكاء الاصطناعي", en: "AI Beauty Tools" },
-    href: "/gate/ai-tech",
+    href: "/gate-ai-tech",
     items: [
       { ar: "محور البشرة", en: "Skin Hub" },
       { ar: "تحليل البشرة بالذكاء الاصطناعي", en: "AI Skin Analysis" },
