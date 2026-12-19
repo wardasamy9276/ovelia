@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, {
@@ -37,7 +38,7 @@ import {
 } from "../data/skincareData";
 
 const PAGE_SIZE = 12;
-const CART_STORAGE_KEY = "orvelia_skincare_cart_v2"; // الشكل: id + qty فقط
+const CART_STORAGE_KEY = "orvelia_skincare_cart_v2";
 const FAV_STORAGE_KEY = "orvelia_skincare_fav_v1";
 
 type SkinFilterKey = "all" | "oily" | "dry" | "sensitive" | "combo";
@@ -93,7 +94,6 @@ const CATEGORY_MAP = Object.fromEntries(
 
 const ITEM_BY_ID = new Map(RAW_SKINCARE_ITEMS.map((i) => [i.id, i]));
 
-// فهرس البحث: نص كل منتج جاهز ومحوّل لحروف صغيرة
 const SEARCH_INDEX = new Map(
   RAW_SKINCARE_ITEMS.map((item) => [
     item.id,
@@ -120,90 +120,153 @@ const SEARCH_INDEX = new Map(
   ])
 );
 
-// "المميزة": توزيع المنتجات بالتناوب بين الأنواع (غسول، تونر، سيروم...)
-// عشان أول الصفحات ما تبقاش كلها من نوع واحد
 function interleaveByType(items: SkincareItem[]) {
   const groups = new Map<string, SkincareItem[]>();
+
   for (const it of items) {
     const g = groups.get(it.typeEn);
     if (g) g.push(it);
     else groups.set(it.typeEn, [it]);
   }
+
   const lists = [...groups.values()];
   const max = Math.max(...lists.map((l) => l.length));
   const out: SkincareItem[] = [];
+
   for (let i = 0; i < max; i++) {
-    for (const l of lists) if (i < l.length) out.push(l[i]);
+    for (const l of lists) {
+      if (i < l.length) out.push(l[i]);
+    }
   }
+
   return out;
 }
+
 const FEATURED_ITEMS = interleaveByType(RAW_SKINCARE_ITEMS);
 
 const COLLATOR_AR = new Intl.Collator("ar");
 const COLLATOR_EN = new Intl.Collator("en");
 
-// قائمة أرقام الصفحات مع نقاط: 1 … 5 6 7 … آخر صفحة
 function getPageList(current: number, total: number): (number | "…")[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+
   const pages = new Set([1, total, current - 1, current, current + 1]);
+
   const sorted = [...pages]
     .filter((p) => p >= 1 && p <= total)
     .sort((a, b) => a - b);
+
   const out: (number | "…")[] = [];
+
   sorted.forEach((p, i) => {
     if (i > 0 && p - sorted[i - 1] > 1) out.push("…");
     out.push(p);
   });
+
   return out;
 }
 
-export default function SkincareCatalog() {
+/* ───────────── Props الخاصة بالمسار ───────────── */
+
+interface SkincareCatalogProps {
+  initialCategory: string;
+}
+
+export default function SkincareCatalog({
+  initialCategory,
+}: SkincareCatalogProps) {
   const { language } = useLanguage();
   const isArabic = language === "ar";
 
+  /* ───────────── حالات الفلاتر ───────────── */
+
   const [selectedCategory, setSelectedCategory] =
-    useState<string>("all-skincare");
-  const [selectedSkin, setSelectedSkin] = useState<SkinFilterKey>("all");
+    useState<string>(initialCategory);
+
+  const [selectedSkin, setSelectedSkin] =
+    useState<SkinFilterKey>("all");
+
   const [searchQuery, setSearchQuery] = useState<string>("");
+
   const [sortBy, setSortBy] = useState<string>("featured");
+
   const [currentPage, setCurrentPage] = useState<number>(1);
+
+  /* ───────────── حالات السلة والمفضلة ───────────── */
 
   const [favorites, setFavorites] = useState<string[]>([]);
   const [cartLines, setCartLines] = useState<CartLine[]>([]);
   const [hydrated, setHydrated] = useState<boolean>(false);
 
   const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
-  const [checkoutStep, setCheckoutStep] = useState<"bag" | "form" | "success">(
-    "bag"
-  );
+
+  const [checkoutStep, setCheckoutStep] = useState<
+    "bag" | "form" | "success"
+  >("bag");
+
   const [activeItem, setActiveItem] = useState<SkincareItem | null>(null);
 
   const [customerName, setCustomerName] = useState<string>("");
   const [phone, setPhone] = useState<string>("");
   const [address, setAddress] = useState<string>("");
-  const [paymentMethod, setPaymentMethod] = useState<"cod" | "card">("cod");
+
+  const [paymentMethod, setPaymentMethod] =
+    useState<"cod" | "card">("cod");
+
   const [formError, setFormError] = useState<string>("");
-  const [lastOrder, setLastOrder] = useState<SkincareOrderSummary | null>(null);
+
+  const [lastOrder, setLastOrder] =
+    useState<SkincareOrderSummary | null>(null);
 
   const deferredQuery = useDeferredValue(searchQuery);
 
-  // تحميل السلة والمفضلة بعد الـ mount لتفادي hydration mismatch
+  /* ───────────── مزامنة القسم مع الرابط ───────────── */
+
+  useEffect(() => {
+    const categoryExists = SKINCARE_CATEGORIES.some(
+      (category) => category.id === initialCategory
+    );
+
+    setSelectedCategory(
+      categoryExists ? initialCategory : "all-skincare"
+    );
+
+    setSelectedSkin("all");
+    setSearchQuery("");
+    setSortBy("featured");
+    setCurrentPage(1);
+  }, [initialCategory]);
+
+  /* ───────────── تحميل السلة والمفضلة ───────────── */
+
   useEffect(() => {
     try {
       const f = window.localStorage.getItem(FAV_STORAGE_KEY);
-      if (f) setFavorites(JSON.parse(f));
+
+      if (f) {
+        setFavorites(JSON.parse(f));
+      }
+
       const c = window.localStorage.getItem(CART_STORAGE_KEY);
-      if (c) setCartLines(JSON.parse(c));
+
+      if (c) {
+        setCartLines(JSON.parse(c));
+      }
     } catch {
       // ignore corrupted storage
     }
+
     setHydrated(true);
   }, []);
 
   useEffect(() => {
     if (!hydrated) return;
+
     try {
-      window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cartLines));
+      window.localStorage.setItem(
+        CART_STORAGE_KEY,
+        JSON.stringify(cartLines)
+      );
     } catch {
       // ignore storage quota errors
     }
@@ -211,14 +274,19 @@ export default function SkincareCatalog() {
 
   useEffect(() => {
     if (!hydrated) return;
+
     try {
-      window.localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify(favorites));
+      window.localStorage.setItem(
+        FAV_STORAGE_KEY,
+        JSON.stringify(favorites)
+      );
     } catch {
       // ignore storage quota errors
     }
   }, [favorites, hydrated]);
 
-  // السلة بالشكل الكامل (منتج + كمية) مشتقة من الـ id
+  /* ───────────── بيانات السلة المشتقة ───────────── */
+
   const cart: SkincareCartEntry[] = useMemo(
     () =>
       cartLines.flatMap((l) => {
@@ -228,102 +296,149 @@ export default function SkincareCatalog() {
     [cartLines]
   );
 
+  /* ───────────── النصوص والترجمة ───────────── */
+
   const t = {
     brand: isArabic ? "البشرة والعناية • أورفيليا" : "SKINCARE • ORVELIA",
+
     tagline: isArabic
       ? "منتجات العناية اليومية، السيروم، واقي الشمس، الروتين الصباحي والليلي، واختيار المنتجات حسب نوع البشرة"
       : "Daily skincare essentials, serums, sunscreen, morning & night routines & skin-type selection",
+
     searchPlaceholder: isArabic
       ? "ابحثي بالغسول، السيروم، واقي الشمس، الهالات، أو نوع البشرة..."
       : "Search cleanser, serum, sunscreen, dark circles, or skin type...",
+
     sortLabel: isArabic ? "الترتيب:" : "Sort:",
     sortFeatured: isArabic ? "المميزة" : "Featured",
     sortPriceAsc: isArabic ? "السعر: الأقل إلى الأعلى" : "Price: Low to High",
     sortPriceDesc: isArabic ? "السعر: الأعلى إلى الأقل" : "Price: High to Low",
     sortName: isArabic ? "الاسم أبجدياً" : "Name A–Z",
+
     allCategories: isArabic ? "أقسام العناية بالبشرة" : "Skincare Categories",
     skinBarLabel: isArabic ? "نوع البشرة:" : "Skin Type:",
+
     ingredient: isArabic ? "المكونات الفعالة" : "Key Actives",
     skinType: isArabic ? "مناسب لبشرة" : "Suitable For",
     proTip: isArabic ? "طريقة الاستخدام" : "How to Use",
+
     addToBag: isArabic ? "أضيفي للشراء" : "Add to Buy",
     buyNow: isArabic ? "اشتري الآن" : "Buy Now",
     quickView: isArabic ? "معاينة سريعة" : "Quick View",
     favorite: isArabic ? "المفضلة" : "Favorite",
+
     bagTitle: isArabic ? "حقيبة الشراء" : "Purchase Bag",
     checkoutTitle: isArabic ? "بيانات التوصيل والطلب" : "Delivery & Checkout",
+
     emptyBag: isArabic
       ? "حقيبة الشراء فارغة حالياً. اختاري أي منتج عناية لإضافته."
       : "Your purchase bag is empty. Add any skincare item to buy.",
+
     subtotal: isArabic ? "الإجمالي المستحق" : "Total Due",
-    continueToCheckout: isArabic ? "متابعة لإتمام الشراء" : "Continue to Checkout",
+
+    continueToCheckout: isArabic
+      ? "متابعة لإتمام الشراء"
+      : "Continue to Checkout",
+
     backToBag: isArabic ? "العودة للحقيبة" : "Back to Bag",
+
     confirmOrder: isArabic ? "تأكيد وإرسال الطلب" : "Confirm & Place Order",
+
     namePlaceholder: isArabic ? "الاسم الكامل" : "Full Name",
     phonePlaceholder: isArabic ? "رقم الهاتف / واتساب" : "Phone / WhatsApp",
+
     addressPlaceholder: isArabic
       ? "المدينة، الحي، والشارع بالتفصيل"
       : "City, district, and street address",
+
     codLabel: isArabic ? "الدفع عند الاستلام" : "Cash on Delivery",
     cardLabel: isArabic ? "بطاقة / تحويل إلكتروني" : "Card / Transfer",
+
     requiredFieldsError: isArabic
       ? "من فضلكِ أدخلي الاسم ورقم الهاتف وعنوان التوصيل لإتمام الطلب."
       : "Please enter your name, phone number, and delivery address.",
+
     orderSuccessTitle: isArabic
       ? "تم تأكيد طلبكِ بنجاح!"
       : "Your Order Is Confirmed!",
+
     orderSuccessDesc: isArabic
       ? "سنتواصل معكِ قريباً لتأكيد شحن وتوصيل طلبكِ."
       : "We will contact you shortly to confirm dispatch and delivery.",
+
     orderNumberLabel: isArabic ? "رقم الطلب:" : "Order #:",
     continueShopping: isArabic ? "متابعة الاستعراض" : "Continue Browsing",
+
     currency: isArabic ? "ر.س" : "SAR",
+
     prev: isArabic ? "السابق" : "Prev",
     next: isArabic ? "التالي" : "Next",
+
     noResultsTitle: isArabic
       ? "لا توجد منتجات مطابقة لبحثكِ"
       : "No matching skincare products found",
+
     noResultsDesc: isArabic
       ? "جرّبي تغيير كلمة البحث أو اختيار نوع بشرة أو قسم آخر."
       : "Try clearing your search, changing skin type, or selecting another category.",
+
     resetFilters: isArabic ? "إعادة ضبط الفلاتر" : "Reset Filters",
   };
+
+  /* ───────────── تجميع الأقسام ───────────── */
 
   const groupedCategories = useMemo(() => {
     const groups: {
       groupLabel: string;
       items: typeof SKINCARE_CATEGORIES;
     }[] = [];
+
     const seen = new Map<
       string,
       { groupLabel: string; items: typeof SKINCARE_CATEGORIES }
     >();
+
     for (const cat of SKINCARE_CATEGORIES) {
       const key = isArabic ? cat.groupAr : cat.groupEn;
+
       if (!seen.has(key)) {
         const groupObj = {
           groupLabel: key,
           items: [] as typeof SKINCARE_CATEGORIES,
         };
+
         seen.set(key, groupObj);
         groups.push(groupObj);
       }
+
       seen.get(key)!.items.push(cat);
     }
+
     return groups;
   }, [isArabic]);
 
+  /* ───────────── فلترة المنتجات ───────────── */
+
   const filteredItems = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
-    const skinFilter = SKIN_TYPE_FILTERS.find((s) => s.id === selectedSkin);
+
+    const skinFilter = SKIN_TYPE_FILTERS.find(
+      (s) => s.id === selectedSkin
+    );
 
     let source: SkincareItem[] = FEATURED_ITEMS;
+
     if (sortBy === "price-asc") {
-      source = [...RAW_SKINCARE_ITEMS].sort((a, b) => a.price - b.price);
+      source = [...RAW_SKINCARE_ITEMS].sort(
+        (a, b) => a.price - b.price
+      );
     } else if (sortBy === "price-desc") {
-      source = [...RAW_SKINCARE_ITEMS].sort((a, b) => b.price - a.price);
+      source = [...RAW_SKINCARE_ITEMS].sort(
+        (a, b) => b.price - a.price
+      );
     } else if (sortBy === "name") {
       const col = isArabic ? COLLATOR_AR : COLLATOR_EN;
+
       source = [...RAW_SKINCARE_ITEMS].sort((a, b) =>
         isArabic
           ? col.compare(a.nameAr, b.nameAr)
@@ -341,7 +456,12 @@ export default function SkincareCatalog() {
 
       if (skinFilter && skinFilter.id !== "all") {
         const hay = `${item.skinTypeAr} ${item.skinTypeEn}`.toLowerCase();
-        if (!skinFilter.keywords.some((kw) => hay.includes(kw.toLowerCase()))) {
+
+        if (
+          !skinFilter.keywords.some((kw) =>
+            hay.includes(kw.toLowerCase())
+          )
+        ) {
           return false;
         }
       }
@@ -350,7 +470,13 @@ export default function SkincareCatalog() {
     });
   }, [selectedCategory, selectedSkin, deferredQuery, sortBy, isArabic]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
+  /* ───────────── تقسيم الصفحات ───────────── */
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredItems.length / PAGE_SIZE)
+  );
+
   const safePage = Math.min(currentPage, totalPages);
 
   const paginatedItems = useMemo(() => {
@@ -358,15 +484,18 @@ export default function SkincareCatalog() {
     return filteredItems.slice(start, start + PAGE_SIZE);
   }, [filteredItems, safePage]);
 
-  // الرجوع لأعلى الصفحة عند تغيير رقم الصفحة (بدون أول تحميل)
   const isFirstRender = useRef(true);
+
   useEffect(() => {
     if (isFirstRender.current) {
       isFirstRender.current = false;
       return;
     }
+
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, [safePage]);
+
+  /* ───────────── وظائف الفلاتر ───────────── */
 
   const handleSelectCategory = (catId: string) => {
     setSelectedCategory(catId);
@@ -386,30 +515,44 @@ export default function SkincareCatalog() {
     setCurrentPage(1);
   };
 
-  const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSearchChange = (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     setSearchQuery(e.target.value);
     setCurrentPage(1);
   };
 
-  const handleSortChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+  const handleSortChange = (
+    e: React.ChangeEvent<HTMLSelectElement>
+  ) => {
     setSortBy(e.target.value);
     setCurrentPage(1);
   };
 
+  /* ───────────── المفضلة ───────────── */
+
   const toggleFavorite = (id: string) => {
     setFavorites((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+      prev.includes(id)
+        ? prev.filter((x) => x !== id)
+        : [...prev, id]
     );
   };
+
+  /* ───────────── السلة ───────────── */
 
   const addToCart = (item: SkincareItem, openDrawer = false) => {
     setCheckoutStep("bag");
     setFormError("");
+
     setCartLines((prev) =>
       prev.some((l) => l.id === item.id)
-        ? prev.map((l) => (l.id === item.id ? { ...l, qty: l.qty + 1 } : l))
+        ? prev.map((l) =>
+            l.id === item.id ? { ...l, qty: l.qty + 1 } : l
+          )
         : [...prev, { id: item.id, qty: 1 }]
     );
+
     if (openDrawer) {
       setIsCartOpen(true);
     }
@@ -418,7 +561,9 @@ export default function SkincareCatalog() {
   const updateQty = (id: string, delta: number) => {
     setCartLines((prev) =>
       prev
-        .map((l) => (l.id === id ? { ...l, qty: l.qty + delta } : l))
+        .map((l) =>
+          l.id === id ? { ...l, qty: l.qty + delta } : l
+        )
         .filter((l) => l.qty > 0)
     );
   };
@@ -433,19 +578,28 @@ export default function SkincareCatalog() {
   );
 
   const cartSubtotal = useMemo(
-    () => cart.reduce((sum, entry) => sum + entry.item.price * entry.qty, 0),
+    () =>
+      cart.reduce(
+        (sum, entry) => sum + entry.item.price * entry.qty,
+        0
+      ),
     [cart]
   );
 
+  /* ───────────── تأكيد الطلب ───────────── */
+
   const handleConfirmOrder = (e: React.FormEvent) => {
     e.preventDefault();
+
     if (!customerName.trim() || !phone.trim() || !address.trim()) {
       setFormError(t.requiredFieldsError);
       return;
     }
 
     const orderSummary: SkincareOrderSummary = {
-      orderNumber: `SKIN-${Math.floor(100000 + Math.random() * 900000)}`,
+      orderNumber: `SKIN-${Math.floor(
+        100000 + Math.random() * 900000
+      )}`,
       customerName: customerName.trim(),
       phone: phone.trim(),
       address: address.trim(),
@@ -475,10 +629,12 @@ export default function SkincareCatalog() {
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/15 to-teal-500/10 text-emerald-700 shadow-sm dark:border-emerald-400/25 dark:text-emerald-400">
               <Droplets className="h-5 w-5" />
             </div>
+
             <div>
               <h1 className="text-lg font-black tracking-tight text-[#071A2F] dark:text-white sm:text-xl">
                 {t.brand}
               </h1>
+
               <p className="text-xs text-slate-600 dark:text-slate-300">
                 {t.tagline}
               </p>
@@ -491,12 +647,14 @@ export default function SkincareCatalog() {
               if (checkoutStep === "success") {
                 setCheckoutStep("bag");
               }
+
               setIsCartOpen(true);
             }}
             className="relative inline-flex items-center gap-2.5 rounded-full bg-gradient-to-r from-emerald-600 to-teal-500 px-5 py-2.5 text-xs font-bold text-white shadow-[0_10px_25px_rgba(16,185,129,0.25)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_14px_32px_rgba(16,185,129,0.38)]"
           >
             <ShoppingBag className="h-4 w-4" />
             <span>{t.bagTitle}</span>
+
             <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1.5 text-[11px] font-black text-emerald-800">
               {cartCount}
             </span>
@@ -511,6 +669,7 @@ export default function SkincareCatalog() {
                   isArabic ? "right-3.5" : "left-3.5"
                 }`}
               />
+
               <input
                 type="text"
                 value={searchQuery}
@@ -520,6 +679,7 @@ export default function SkincareCatalog() {
                   isArabic ? "pr-10 pl-9" : "pl-10 pr-9"
                 }`}
               />
+
               {searchQuery && (
                 <button
                   type="button"
@@ -539,9 +699,11 @@ export default function SkincareCatalog() {
 
             <div className="flex items-center gap-2">
               <SlidersHorizontal className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+
               <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                 {t.sortLabel}
               </span>
+
               <select
                 value={sortBy}
                 onChange={handleSortChange}
@@ -565,6 +727,7 @@ export default function SkincareCatalog() {
                 <Layers className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                 <span>{t.allCategories}</span>
               </div>
+
               {selectedCategory !== "all-skincare" && (
                 <button
                   type="button"
@@ -582,9 +745,11 @@ export default function SkincareCatalog() {
                   <div className="mb-1.5 px-2 text-[11px] font-bold tracking-wider text-slate-500 uppercase dark:text-slate-400">
                     {group.groupLabel}
                   </div>
+
                   <div className="space-y-1">
                     {group.items.map((cat) => {
                       const active = selectedCategory === cat.id;
+
                       return (
                         <button
                           key={cat.id}
@@ -613,6 +778,7 @@ export default function SkincareCatalog() {
           <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-emerald-900/10 bg-white/90 px-5 py-4 shadow-sm backdrop-blur-md dark:border-emerald-500/20 dark:bg-[#071810]/90">
             <div className="flex items-center gap-2.5">
               <Sparkles className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+
               <h2 className="text-base font-black text-[#071A2F] dark:text-white">
                 {isArabic ? activeCategoryObj.ar : activeCategoryObj.en}
               </h2>
@@ -624,9 +790,11 @@ export default function SkincareCatalog() {
               <Sparkles className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               {t.skinBarLabel}
             </span>
+
             <div className="flex flex-wrap items-center gap-1.5">
               {SKIN_TYPE_FILTERS.map((skin) => {
                 const active = selectedSkin === skin.id;
+
                 return (
                   <button
                     key={skin.id}
@@ -648,12 +816,15 @@ export default function SkincareCatalog() {
           {paginatedItems.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-emerald-600/30 bg-white/70 px-6 py-16 text-center dark:border-emerald-500/25 dark:bg-[#071810]/70">
               <Sparkles className="mb-3 h-8 w-8 text-emerald-600 dark:text-emerald-400" />
+
               <h3 className="text-base font-bold text-[#071A2F] dark:text-white">
                 {t.noResultsTitle}
               </h3>
+
               <p className="mt-1 max-w-md text-xs text-slate-600 dark:text-slate-300">
                 {t.noResultsDesc}
               </p>
+
               <button
                 type="button"
                 onClick={handleResetFilters}
@@ -667,14 +838,25 @@ export default function SkincareCatalog() {
               <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
                 {paginatedItems.map((item) => {
                   const isFav = favorites.includes(item.id);
-                  const cartEntry = cart.find((e) => e.item.id === item.id);
+
+                  const cartEntry = cart.find(
+                    (e) => e.item.id === item.id
+                  );
+
                   const title = isArabic ? item.nameAr : item.nameEn;
                   const typeLabel = isArabic ? item.typeAr : item.typeEn;
+
                   const ingredientLabel = isArabic
                     ? item.ingredientAr
                     : item.ingredientEn;
-                  const skinLabel = isArabic ? item.skinTypeAr : item.skinTypeEn;
-                  const descLabel = isArabic ? item.descAr : item.descEn;
+
+                  const skinLabel = isArabic
+                    ? item.skinTypeAr
+                    : item.skinTypeEn;
+
+                  const descLabel = isArabic
+                    ? item.descAr
+                    : item.descEn;
 
                   return (
                     <article
@@ -688,10 +870,12 @@ export default function SkincareCatalog() {
                               className="h-9 w-9 shrink-0 rounded-full border border-black/15 shadow-inner dark:border-white/20"
                               style={{ backgroundColor: item.accent }}
                             />
+
                             <div className="min-w-0">
                               <div className="truncate text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
                                 {typeLabel}
                               </div>
+
                               <div className="truncate text-xs text-slate-600 dark:text-slate-300">
                                 {t.ingredient}: {ingredientLabel}
                               </div>
@@ -707,6 +891,7 @@ export default function SkincareCatalog() {
                             >
                               <Eye className="h-4 w-4" />
                             </button>
+
                             <button
                               type="button"
                               onClick={() => toggleFavorite(item.id)}
@@ -728,9 +913,11 @@ export default function SkincareCatalog() {
                         <h3 className="text-sm font-black text-[#071A2F] transition-colors group-hover:text-emerald-700 dark:text-white dark:group-hover:text-emerald-300">
                           {title}
                         </h3>
+
                         <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                           {descLabel}
                         </p>
+
                         <div className="mt-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                           {t.skinType}:{" "}
                           <span className="text-emerald-800 dark:text-emerald-300">
@@ -758,9 +945,11 @@ export default function SkincareCatalog() {
                               >
                                 <Minus className="h-3 w-3" />
                               </button>
+
                               <span className="min-w-4 text-center">
                                 {cartEntry.qty}
                               </span>
+
                               <button
                                 type="button"
                                 onClick={() => updateQty(item.id, 1)}
@@ -812,6 +1001,7 @@ export default function SkincareCatalog() {
                       ) : (
                         <ChevronLeft className="h-4 w-4" />
                       )}
+
                       <span className="hidden sm:inline">{t.prev}</span>
                     </button>
 
@@ -846,6 +1036,7 @@ export default function SkincareCatalog() {
                       className="inline-flex items-center gap-1 rounded-xl border border-emerald-900/15 bg-[#F1F4F2] px-3 py-1.5 text-xs font-semibold text-[#071A2F] transition hover:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-40 dark:border-emerald-500/20 dark:bg-[#040D09] dark:text-white"
                     >
                       <span className="hidden sm:inline">{t.next}</span>
+
                       {isArabic ? (
                         <ChevronLeft className="h-4 w-4" />
                       ) : (
@@ -869,15 +1060,18 @@ export default function SkincareCatalog() {
                   className="h-11 w-11 shrink-0 rounded-full border border-black/15 dark:border-white/20"
                   style={{ backgroundColor: activeItem.accent }}
                 />
+
                 <div>
                   <div className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
                     {isArabic ? activeItem.typeAr : activeItem.typeEn}
                   </div>
+
                   <h3 className="text-base font-black text-[#071A2F] dark:text-white">
                     {isArabic ? activeItem.nameAr : activeItem.nameEn}
                   </h3>
                 </div>
               </div>
+
               <button
                 type="button"
                 onClick={() => setActiveItem(null)}
@@ -890,17 +1084,25 @@ export default function SkincareCatalog() {
 
             <div className="mt-4 space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
               <p>{isArabic ? activeItem.descAr : activeItem.descEn}</p>
+
               <div className="rounded-xl bg-[#F1F4F2] p-3 dark:bg-[#040D09]">
                 <span className="font-bold text-[#071A2F] dark:text-white">
                   {t.skinType}:{" "}
                 </span>
+
                 <span>
-                  {isArabic ? activeItem.skinTypeAr : activeItem.skinTypeEn}
+                  {isArabic
+                    ? activeItem.skinTypeAr
+                    : activeItem.skinTypeEn}
                 </span>
               </div>
+
               <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 text-emerald-900 dark:text-emerald-200">
                 <span className="font-bold">{t.proTip}: </span>
-                <span>{isArabic ? activeItem.tipAr : activeItem.tipEn}</span>
+
+                <span>
+                  {isArabic ? activeItem.tipAr : activeItem.tipEn}
+                </span>
               </div>
             </div>
 
@@ -908,6 +1110,7 @@ export default function SkincareCatalog() {
               <div className="text-sm font-black text-emerald-700 dark:text-emerald-400">
                 {activeItem.price} {t.currency}
               </div>
+
               <button
                 type="button"
                 onClick={() => {
@@ -930,6 +1133,7 @@ export default function SkincareCatalog() {
               <h3 className="text-base font-black text-[#071A2F] dark:text-white">
                 {checkoutStep === "form" ? t.checkoutTitle : t.bagTitle}
               </h3>
+
               <button
                 type="button"
                 onClick={() => setIsCartOpen(false)}
@@ -944,18 +1148,25 @@ export default function SkincareCatalog() {
               {checkoutStep === "success" && lastOrder ? (
                 <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-5 text-center">
                   <CheckCircle2 className="mx-auto mb-3 h-10 w-10 text-emerald-600 dark:text-emerald-400" />
+
                   <h4 className="text-base font-black text-[#071A2F] dark:text-white">
                     {t.orderSuccessTitle}
                   </h4>
+
                   <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
                     {t.orderSuccessDesc}
                   </p>
+
                   <div className="mt-4 rounded-xl bg-white/80 p-3 text-xs dark:bg-[#040D09]">
-                    <span className="font-bold">{t.orderNumberLabel} </span>
+                    <span className="font-bold">
+                      {t.orderNumberLabel}{" "}
+                    </span>
+
                     <span className="font-black text-emerald-700 dark:text-emerald-400">
                       {lastOrder.orderNumber}
                     </span>
                   </div>
+
                   <button
                     type="button"
                     onClick={() => {
@@ -977,6 +1188,7 @@ export default function SkincareCatalog() {
 
                   <div className="relative">
                     <User className="pointer-events-none absolute top-3 h-4 w-4 text-slate-400 start-3" />
+
                     <input
                       type="text"
                       value={customerName}
@@ -988,6 +1200,7 @@ export default function SkincareCatalog() {
 
                   <div className="relative">
                     <Phone className="pointer-events-none absolute top-3 h-4 w-4 text-slate-400 start-3" />
+
                     <input
                       type="tel"
                       value={phone}
@@ -999,6 +1212,7 @@ export default function SkincareCatalog() {
 
                   <div className="relative">
                     <MapPin className="pointer-events-none absolute top-3 h-4 w-4 text-slate-400 start-3" />
+
                     <input
                       type="text"
                       value={address}
@@ -1021,6 +1235,7 @@ export default function SkincareCatalog() {
                       <Banknote className="h-4 w-4" />
                       <span>{t.codLabel}</span>
                     </button>
+
                     <button
                       type="button"
                       onClick={() => setPaymentMethod("card")}
@@ -1043,6 +1258,7 @@ export default function SkincareCatalog() {
                     >
                       {t.backToBag}
                     </button>
+
                     <button
                       type="submit"
                       className="flex-1 rounded-full bg-gradient-to-r from-emerald-600 to-teal-500 py-2.5 text-xs font-bold text-white shadow-md"
@@ -1066,6 +1282,7 @@ export default function SkincareCatalog() {
                         <div className="truncate text-xs font-bold text-[#071A2F] dark:text-white">
                           {isArabic ? item.nameAr : item.nameEn}
                         </div>
+
                         <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                           {item.price * qty} {t.currency}
                         </div>
@@ -1079,9 +1296,11 @@ export default function SkincareCatalog() {
                         >
                           <Minus className="h-3.5 w-3.5" />
                         </button>
+
                         <span className="min-w-5 text-center text-xs font-bold">
                           {qty}
                         </span>
+
                         <button
                           type="button"
                           onClick={() => updateQty(item.id, 1)}
@@ -1089,6 +1308,7 @@ export default function SkincareCatalog() {
                         >
                           <Plus className="h-3.5 w-3.5" />
                         </button>
+
                         <button
                           type="button"
                           onClick={() => removeFromCart(item.id)}
@@ -1107,10 +1327,12 @@ export default function SkincareCatalog() {
               <div className="border-t border-emerald-900/10 pt-4 dark:border-emerald-500/15">
                 <div className="mb-3 flex items-center justify-between text-xs font-bold">
                   <span>{t.subtotal}</span>
+
                   <span className="text-sm font-black text-emerald-700 dark:text-emerald-400">
                     {cartSubtotal} {t.currency}
                   </span>
                 </div>
+
                 <button
                   type="button"
                   onClick={() => setCheckoutStep("form")}
