@@ -20,7 +20,6 @@
 // export default nextConfig;
 
 
-
 import type { NextConfig } from "next";
 
 const isGitHubPages = process.env.GITHUB_PAGES === "true";
@@ -41,10 +40,8 @@ const nextConfig: NextConfig = {
     agentFeedback: true,
   },
 
-  // الاحتفاظ بالميزات على Vercel
-  // وتعطيلها على GitHub Pages
-  cacheComponents: !isGitHubPages,
-  partialPrefetching: !isGitHubPages,
+  // تعطيل Cache Components لتوافق إعدادات dynamicParams
+  cacheComponents: false,
 
   turbopack: {
     rules: {
